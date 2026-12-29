@@ -36,7 +36,7 @@ namespace std;
 
 /// The ambient capability unchecked work needs: pointer arithmetic, transmute, uninitialized
 /// memory. A package that holds it `provide`s it; `main` is never granted it.
-pub service std.Unsafe {}
+pub shareable service std.Unsafe {}
 
 /// Structurally derived thread-crossing bounds, checked by access at each call.
 @prelude pub trait std.Portable {}

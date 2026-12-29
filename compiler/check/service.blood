@@ -654,7 +654,9 @@ priv fn service_forwardable(env: Env, s: State, service: blood.SlotPath, at: blo
         return !is_arena
     }
     if !(ambient is BodyAmbient.Parallel) { return true }
-    service_is_shareable(env, service) && (service_is_foreign(env, service) || blood_service(env, service, at)?)
+    // Any `shareable service` (including zero-evidence capability markers like `std.Unsafe`),
+    // `shareable extern service`, or `std.tasks.Tasks` may cross into a parallel worker.
+    service_is_shareable(env, service)
 }
 
 pub fn closure_service_wiring_args(env: Env, s: State, service: blood.SlotPath) -> Vec<blood.DiagArg> {

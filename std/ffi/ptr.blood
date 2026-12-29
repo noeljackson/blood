@@ -91,3 +91,60 @@ priv fn ffi_ptr_step(addr: u64, n: u64, size: u64) -> u64 {
     ffi_ptr_nonnull(addr)
     addr + n * size
 }
+
+/// Atomic loads/stores/CAS/RMW on raw C/DMA/virtio pointers (u16, u32, u64).
+/// Trapping on `NULL`; alignment and liveness are the caller's responsibility under `std.Unsafe`.
+pub fn Ptr.atomic_load_u16(p: Ptr<u16>, order: std.sync.Ordering) -> u16 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_load_at<u16>(p.addr, order)
+}
+pub fn MutPtr.atomic_load_u16(p: MutPtr<u16>, order: std.sync.Ordering) -> u16 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_load_at<u16>(p.addr, order)
+}
+pub fn MutPtr.atomic_store_u16(p: MutPtr<u16>, value: u16, order: std.sync.Ordering) needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_store_at<u16>(p.addr, value, order)
+}
+
+pub fn Ptr.atomic_load_u32(p: Ptr<u32>, order: std.sync.Ordering) -> u32 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_load_at<u32>(p.addr, order)
+}
+pub fn MutPtr.atomic_load_u32(p: MutPtr<u32>, order: std.sync.Ordering) -> u32 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_load_at<u32>(p.addr, order)
+}
+pub fn MutPtr.atomic_store_u32(p: MutPtr<u32>, value: u32, order: std.sync.Ordering) needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_store_at<u32>(p.addr, value, order)
+}
+pub fn MutPtr.atomic_cas_u32(p: MutPtr<u32>, expected: u32, desired: u32, ok: std.sync.Ordering, fail_order: std.sync.Ordering) -> (u32, bool) needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_cas_at<u32>(p.addr, expected, desired, ok, fail_order)
+}
+pub fn MutPtr.atomic_fetch_add_u32(p: MutPtr<u32>, value: u32, order: std.sync.Ordering) -> u32 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_fetch_add_at<u32>(p.addr, value, order)
+}
+
+pub fn Ptr.atomic_load_u64(p: Ptr<u64>, order: std.sync.Ordering) -> u64 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_load_at<u64>(p.addr, order)
+}
+pub fn MutPtr.atomic_load_u64(p: MutPtr<u64>, order: std.sync.Ordering) -> u64 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_load_at<u64>(p.addr, order)
+}
+pub fn MutPtr.atomic_store_u64(p: MutPtr<u64>, value: u64, order: std.sync.Ordering) needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_store_at<u64>(p.addr, value, order)
+}
+pub fn MutPtr.atomic_cas_u64(p: MutPtr<u64>, expected: u64, desired: u64, ok: std.sync.Ordering, fail_order: std.sync.Ordering) -> (u64, bool) needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_cas_at<u64>(p.addr, expected, desired, ok, fail_order)
+}
+pub fn MutPtr.atomic_fetch_add_u64(p: MutPtr<u64>, value: u64, order: std.sync.Ordering) -> u64 needs { std.Unsafe } {
+    ffi_ptr_nonnull(p.addr)
+    std.rt.atomic_fetch_add_at<u64>(p.addr, value, order)
+}

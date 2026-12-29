@@ -105,3 +105,33 @@ test "Ptr.byte_add and MutPtr.byte_add advance by raw bytes including on zero-si
         assert mu.byte_add(7u64).raw() == 4103u64
     }
 }
+
+test "MutPtr atomic_load/store/cas/fetch_add work across Thread.spawn via shareable std.Unsafe" {
+    provide { std.sys.Threads.Live, HeapProbe, std.Unsafe } {
+        let out: Option<std.ffi.Ptr<u8>> = Option.None
+        if HeapProbe.alloc(mut out, std.ffi.CSize.from_u64(16u64), std.ffi.CSize.from_u64(32u64)) != 0 { assert false; return }
+        let Option.Some(at) = out else { assert false; return }
+        let m = std.ffi.MutPtr.from_raw<u32>(at.raw())
+        m.atomic_store_u32(10u32, std.sync.Ordering.Release)
+        assert m.atomic_load_u32(std.sync.Ordering.Acquire) == 10u32
+        assert std.ffi.Ptr.as_const(m).atomic_load_u32(std.sync.Ordering.Acquire) == 10u32
+        let (prev, ok) = m.atomic_cas_u32(10u32, 25u32, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
+        assert ok && prev == 10u32
+        let old = m.atomic_fetch_add_u32(5u32, std.sync.Ordering.AcqRel)
+        assert old == 25u32 && m.atomic_load_u32(std.sync.Ordering.Acquire) == 30u32
+        match std.sys.Thread.spawn(at.raw(), { move addr =>
+            let p = std.ffi.MutPtr.from_raw<u32>(addr)
+            let v = p.atomic_load_u32(std.sync.Ordering.Acquire)
+            p.atomic_store_u32(v + 12u32, std.sync.Ordering.Release)
+            v
+        }) {
+            .Ok(th) => {
+                let seen = std.sys.Thread.join(move th)
+                assert seen == 30u32
+                assert m.atomic_load_u32(std.sync.Ordering.Acquire) == 42u32
+            }
+            .Err(_) => { assert false }
+        }
+        HeapProbe.release(at)
+    }
+}

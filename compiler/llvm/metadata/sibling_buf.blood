@@ -22,7 +22,7 @@ priv fn sibling_buf_is_raw_op(op: BirOp) -> bool {
         | .RtBufFromParts | .RtCellAddr | .RtSlicePtr | .RtBindBorrow
         | .AtomicLoad | .AtomicStore | .AtomicRmw | .AtomicCmpXchg | .AtomicFence | .AtomicAddr
         | .CellLoad | .CellStore | .Park
-        | .VolatileZero | .VolatileLoad | .VolatileStore
+        | .VolatileZero | .VolatileLoad | .VolatileStore | .LinuxSyscall
         | .CCall | .Fork
 }
 

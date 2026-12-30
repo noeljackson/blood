@@ -488,6 +488,47 @@ pub fn push_runtime_op(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, 
             let n = fresh_tmp(mut fe)
             emit_ir4(mut out, fe, "  %vsp_~n = inttoptr i64 ~0 to ptr\n  store volatile ~1 ~2, ptr %vsp_~n, align ~3\n", n, reg_ssa(fe, addr), ity, reg_ssa(fe, val), ir_id("", al))
         }
+        .LinuxSyscall { dst, nr, args } => {
+            if args.len() > 6 { fail BodyGap { reason: "LinuxSyscall accepts at most 6 arguments" } }
+            let (inst, out_reg, nr_reg, arg_regs, clobbers): (str, str, str, [str; 6], str) = match c.target {
+                .X86_64Linux => (
+                    "syscall",
+                    "={rax}",
+                    "{rax}",
+                    ["{rdi}", "{rsi}", "{rdx}", "{r10}", "{r8}", "{r9}"],
+                    "~{rcx},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}",
+                ),
+                .Aarch64Linux => (
+                    "svc #0",
+                    "={x0}",
+                    "{x8}",
+                    ["{x0}", "{x1}", "{x2}", "{x3}", "{x4}", "{x5}"],
+                    "~{memory}",
+                ),
+                _ => fail BodyGap { reason: "LinuxSyscall is only supported on Linux x86-64 and AArch64 targets" }
+            }
+            let constraints = "${out_reg},${nr_reg}"
+            for i in 0..args.len() {
+                constraints.push(",")
+                constraints.push(arg_regs[i])
+            }
+            constraints.push(",")
+            constraints.push(clobbers)
+            out.push("  ")
+            out.push(reg_ssa(fe, dst))
+            out.push(" = call i64 asm sideeffect \"")
+            out.push(inst)
+            out.push("\", \"")
+            out.push(constraints)
+            out.push("\"(i64 ")
+            out.push(reg_ssa(fe, nr))
+            for i in 0..args.len() {
+                out.push(", i64 ")
+                out.push(reg_ssa(fe, args[i]))
+            }
+            out.push(") nounwind")
+            push_inst_end(mut out, fe)
+        }
         BirOp.Park { op: park_op, addr, expected } => {
             if target_is_wasm(c.target) { return }
             let n = fresh_tmp(mut fe)

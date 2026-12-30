@@ -286,6 +286,16 @@ pub enum IntrinsicId {
     /// `linear_not_consumed` when the substituted buffer type is still linear. Appended after
     /// `SimdBitcast` so existing `IntrinsicId` wire ordinals stay unchanged.
     BufDropFromDiscard,
+    /// Raw Linux kernel syscalls (0..=6 `u64` arguments, `(u64, ...) -> i64`; lowers to
+    /// `BirOp.LinuxSyscall`). Appended after `BufDropFromDiscard` so existing `IntrinsicId`
+    /// wire ordinals stay unchanged.
+    LinuxSyscall0,
+    LinuxSyscall1,
+    LinuxSyscall2,
+    LinuxSyscall3,
+    LinuxSyscall4,
+    LinuxSyscall5,
+    LinuxSyscall6,
 }
 
 pub struct Row {
@@ -575,8 +585,15 @@ priv const ROW_CRC32C_RAW_U64: Row = Row { id: .Crc32cRawU64, total: true, deter
 priv const ROW_SIMD_FROM_BITMASK: Row = Row { id: .SimdFromBitmask, total: true, deterministic: true, result: .Absent, args: [.AnyView], types: [.MaskBits], ret: .SimdMask }
 priv const ROW_SIMD_BITCAST: Row = Row { id: .SimdBitcast, total: true, deterministic: true, result: .Absent, args: [.AnyView], types: [.SimdAny], ret: .SimdAny }
 priv const ROW_BUF_DROP_FROM_DISCARD: Row = Row { id: .BufDropFromDiscard, ..ROW_BUF_DROP_FROM }
+priv const ROW_LINUX_SYSCALL0: Row = Row { id: .LinuxSyscall0, total: false, deterministic: false, result: .Absent, args: [.AnyView], caps: blood.Cap.Unsafe.bit(), types: [.Index], ret: .IWord { bits: 64 } }
+priv const ROW_LINUX_SYSCALL1: Row = Row { id: .LinuxSyscall1, total: false, deterministic: false, result: .Absent, args: [.AnyView, .AnyView], caps: blood.Cap.Unsafe.bit(), types: [.Index, .Index], ret: .IWord { bits: 64 } }
+priv const ROW_LINUX_SYSCALL2: Row = Row { id: .LinuxSyscall2, total: false, deterministic: false, result: .Absent, args: [.AnyView, .AnyView, .AnyView], caps: blood.Cap.Unsafe.bit(), types: [.Index, .Index, .Index], ret: .IWord { bits: 64 } }
+priv const ROW_LINUX_SYSCALL3: Row = Row { id: .LinuxSyscall3, total: false, deterministic: false, result: .Absent, args: [.AnyView, .AnyView, .AnyView, .AnyView], caps: blood.Cap.Unsafe.bit(), types: [.Index, .Index, .Index, .Index], ret: .IWord { bits: 64 } }
+priv const ROW_LINUX_SYSCALL4: Row = Row { id: .LinuxSyscall4, total: false, deterministic: false, result: .Absent, args: [.AnyView, .AnyView, .AnyView, .AnyView, .AnyView], caps: blood.Cap.Unsafe.bit(), types: [.Index, .Index, .Index, .Index, .Index], ret: .IWord { bits: 64 } }
+priv const ROW_LINUX_SYSCALL5: Row = Row { id: .LinuxSyscall5, total: false, deterministic: false, result: .Absent, args: [.AnyView, .AnyView, .AnyView, .AnyView, .AnyView, .AnyView], caps: blood.Cap.Unsafe.bit(), types: [.Index, .Index, .Index, .Index, .Index, .Index], ret: .IWord { bits: 64 } }
+priv const ROW_LINUX_SYSCALL6: Row = Row { id: .LinuxSyscall6, total: false, deterministic: false, result: .Absent, args: [.AnyView, .AnyView, .AnyView, .AnyView, .AnyView, .AnyView, .AnyView], caps: blood.Cap.Unsafe.bit(), types: [.Index, .Index, .Index, .Index, .Index, .Index, .Index], ret: .IWord { bits: 64 } }
 
-pub const ROWS: [Row; 182] = [
+pub const ROWS: [Row; 189] = [
     ROW_SIZE_OF, ROW_ALIGN_OF, ROW_ATOMIC_ADDR, ROW_ATOMIC_COMPARE_EXCHANGE, ROW_ATOMIC_COMPARE_EXCHANGE_AT, ROW_ATOMIC_FENCE,
     ROW_ATOMIC_FETCH_ADD, ROW_ATOMIC_FETCH_ADD_AT, ROW_ATOMIC_FETCH_AND, ROW_ATOMIC_FETCH_AND_AT, ROW_ATOMIC_FETCH_OR, ROW_ATOMIC_FETCH_OR_AT,
     ROW_ATOMIC_FETCH_SUB, ROW_ATOMIC_FETCH_SUB_AT, ROW_ATOMIC_INTO_INNER, ROW_ATOMIC_LOAD, ROW_ATOMIC_LOAD_AT, ROW_ATOMIC_STORE,
@@ -617,6 +634,8 @@ pub const ROWS: [Row; 182] = [
     ROW_SIMD_FROM_BITMASK,
     ROW_SIMD_BITCAST,
     ROW_BUF_DROP_FROM_DISCARD,
+    ROW_LINUX_SYSCALL0, ROW_LINUX_SYSCALL1, ROW_LINUX_SYSCALL2, ROW_LINUX_SYSCALL3,
+    ROW_LINUX_SYSCALL4, ROW_LINUX_SYSCALL5, ROW_LINUX_SYSCALL6,
 ]
 
 /// Packed copy metadata word per intrinsic row, derived at compile time from `ROWS` so
@@ -634,11 +653,11 @@ priv const META_TOTAL: u64 = 1 << 8
 priv const META_DETERMINISTIC: u64 = 1 << 9
 priv const META_TARGET_ABI: u64 = 1 << 10
 
-priv const ROW_META: [u64; 182] = {
-    let out: [u64; 182] = [0; 182]
+priv const ROW_META: [u64; 189] = {
+    let out: [u64; 189] = [0; 189]
     let rows = ROWS
     let _ = out[if rows.len == out.len { 0 } else { out.len }]
-    for k in 0..182 {
+    for k in 0..189 {
         let r = rows[k]
         let argc = r.args.len()
         let _ = out[if argc <= 10 { 0 } else { out.len }]
@@ -668,8 +687,8 @@ priv const ROW_META: [u64; 182] = {
 
 /// Pure copy 1-byte ordinal-to-id table derived at compile time from `ROWS`, so `from_ordinal`
 /// reads `.rodata` directly without copying or retaining the non-copy `ROWS` array.
-priv const ROW_IDS: [IntrinsicId; 182] = {
-    let out: [IntrinsicId; 182] = [.SizeOf; 182]
+priv const ROW_IDS: [IntrinsicId; 189] = {
+    let out: [IntrinsicId; 189] = [.SizeOf; 189]
     let rows = ROWS
     let _ = out[if rows.len == out.len { 0 } else { out.len }]
     for k in 0..out.len {
@@ -766,6 +785,10 @@ pub fn row_at(id: IntrinsicId) -> Row {
         .SimdFromBitmask => ROW_SIMD_FROM_BITMASK,
         .SimdBitcast => ROW_SIMD_BITCAST,
         .BufDropFromDiscard => ROW_BUF_DROP_FROM_DISCARD,
+        .LinuxSyscall0 => ROW_LINUX_SYSCALL0, .LinuxSyscall1 => ROW_LINUX_SYSCALL1,
+        .LinuxSyscall2 => ROW_LINUX_SYSCALL2, .LinuxSyscall3 => ROW_LINUX_SYSCALL3,
+        .LinuxSyscall4 => ROW_LINUX_SYSCALL4, .LinuxSyscall5 => ROW_LINUX_SYSCALL5,
+        .LinuxSyscall6 => ROW_LINUX_SYSCALL6,
     }
 }
 
@@ -897,6 +920,10 @@ pub fn id_of(text: str) -> Option<IntrinsicId> {
             "atomic_load_at" => Option.Some(IntrinsicId.AtomicLoadAt), "atomic_swap_at" => Option.Some(IntrinsicId.AtomicSwapAt),
             "buf_copy_bytes" => Option.Some(IntrinsicId.BufCopyBytes), "rt_bind_borrow" => Option.Some(IntrinsicId.RtBindBorrow), "str_slice_copy" => Option.Some(IntrinsicId.StrSliceCopy),
             "crc32c_raw_u64" => .Some(.Crc32cRawU64), "target_os_enum" => Option.Some(IntrinsicId.TargetOsEnum), "trailing_zeros" => Option.Some(IntrinsicId.TrailingZeros),
+            "linux_syscall0" => .Some(.LinuxSyscall0), "linux_syscall1" => .Some(.LinuxSyscall1),
+            "linux_syscall2" => .Some(.LinuxSyscall2), "linux_syscall3" => .Some(.LinuxSyscall3),
+            "linux_syscall4" => .Some(.LinuxSyscall4), "linux_syscall5" => .Some(.LinuxSyscall5),
+            "linux_syscall6" => .Some(.LinuxSyscall6),
             _ => Option.None
         },
         15 => match text {

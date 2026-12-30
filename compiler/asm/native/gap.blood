@@ -8,7 +8,7 @@ pub enum NativeOpGap {
     FloatToIntCast, Fork, HostIo, IntBinary, IntCast, IntClmul, CompressBits, ExpandBits, Crc32cRawU64,
     IntFloatNeg, IntToFloatCast, MonotonicNs, NoTlsProvider,
     PerfCounter, QuoteDef, RecursiveFieldRuntime, RtFreeGuarded, RtTrap, SiteHere, StrConcat, StrFromChar,
-    BufPushWithinCap, StrFromUtf8Unchecked, StrPush, StrSlice, TestCheckRuntime, VolatileLoad, VolatileStore, VolatileZero, WallNs
+    BufPushWithinCap, LinuxSyscall, StrFromUtf8Unchecked, StrPush, StrSlice, TestCheckRuntime, VolatileLoad, VolatileStore, VolatileZero, WallNs
 }
 
 @derive(Copy, Eq)
@@ -111,6 +111,7 @@ pub fn NativeOpGap.text(r: NativeOpGap) -> str {
         .StrSlice => "StrSlice needs string ownership and runtime"
         .TestCheckRuntime => "TestCheck runtime"
         .VolatileLoad => "VolatileLoad"
+        .LinuxSyscall => "LinuxSyscall"
         .VolatileStore => "VolatileStore"
         .VolatileZero => "VolatileZero"
         .WallNs => "WallNs"

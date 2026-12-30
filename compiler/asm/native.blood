@@ -838,6 +838,7 @@ fn NativeCode.instruction(mut c: NativeCode, b: NativeBody, op: BirOp) fails { N
         .CryptoSha1Blocks { .. } => fail NativeGap.Op(.CryptoSha1Blocks)
         .Fork { step } => c.fork(b, step)?
         .VolatileLoad => fail .Op(.VolatileLoad)
+        .LinuxSyscall => fail .Op(.LinuxSyscall)
         .VolatileStore => fail .Op(.VolatileStore)
         .HostIo => fail NativeGap.Op(.HostIo)
     }

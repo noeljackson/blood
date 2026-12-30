@@ -90,7 +90,7 @@ priv fn legacy_bir_op_operands(op: compiler.BirOp) -> Vec<compiler.OpOperand> {
         | .RtMemmove | .RtMemcmp | .RtAlloc | .RtFree | .RtFreeGuarded | .RtAtomicLoadU64 | .RtAtomicStoreU64
         | .RtAtomicAddI64 | .RtStateGet | .RtStateSet | .RtTrap | .RtStrParts | .RtJobParts
         | .RtStrFromParts | .AtomicFence | .CellLoad | .CellStore | .Park | .BufIntoStr
-        | .CurrentTid | .TargetOs | .CpuHas | .RtSlicePtr | .Crc32Ieee | .VolatileLoad | .VolatileStore => ()
+        | .CurrentTid | .TargetOs | .CpuHas | .RtSlicePtr | .Crc32Ieee | .VolatileLoad | .VolatileStore | .LinuxSyscall => ()
         .Fork { step } => match step {
             .Open { payload_ty, cleanup, .. } | .Publish { payload_ty, cleanup, .. } => {
                 out.push(.Type(payload_ty))
@@ -343,6 +343,11 @@ priv fn legacy_map_ids(bir_op: compiler.BirOp, maps: compiler.BirIdMap) -> compi
         .VolatileLoad { dst, addr, width } => .VolatileLoad { dst: compiler.mapped_id(maps.regs, dst), addr: compiler.mapped_id(maps.regs, addr), width }
         .VolatileStore { addr, val, width } => .VolatileStore { addr: compiler.mapped_id(maps.regs, addr), val: compiler.mapped_id(maps.regs, val), width }
         .Fork { step } => .Fork { step: legacy_mapped_fork(maps, step) }
+        .LinuxSyscall { dst, nr, args } => .LinuxSyscall {
+            dst: compiler.mapped_id(maps.regs, dst),
+            nr: compiler.mapped_id(maps.regs, nr),
+            args: [compiler.mapped_id(maps.regs, a) for a in args],
+        }
     }
 }
 
@@ -598,6 +603,7 @@ priv fn all_bir_op_fixtures() -> Vec<compiler.BirOp> {
         compiler.BirOp.Park { op: .WakeAll, addr: 2, expected: .None },
         compiler.BirOp.LaneOp { dst: .None, ty: 5, kind: .Load, args: [2], place: .None, bounds: .Proved },
         compiler.BirOp.CCall { dst: 1, errno: .None, sig, args: [] },
+        compiler.BirOp.LinuxSyscall { dst: 1, nr: 2, args: [3, 4] },
     ]
 }
 

@@ -87,6 +87,8 @@ priv fn intr_family(row: blood.intrinsics.IntrinsicId) -> IntrFamily {
         | blood.intrinsics.IntrinsicId.RtBufFromParts
         | blood.intrinsics.IntrinsicId.RtSlicePtr | blood.intrinsics.IntrinsicId.RtSliceMutAt | blood.intrinsics.IntrinsicId.RtBindBorrow
         | .VolatileLoadAt | .VolatileStoreAt
+        | .LinuxSyscall0 | .LinuxSyscall1 | .LinuxSyscall2 | .LinuxSyscall3
+        | .LinuxSyscall4 | .LinuxSyscall5 | .LinuxSyscall6
         | .ForkOpen | .ForkSeal | .ForkReadToken | .ForkPublish | .ForkDropBox => .Rt
         blood.intrinsics.IntrinsicId.AtomicAddr | blood.intrinsics.IntrinsicId.AtomicCompareExchange
         | blood.intrinsics.IntrinsicId.AtomicCompareExchangeAt
@@ -803,6 +805,13 @@ priv fn write_rt_intrinsic(ctx: IntrinsicCtx, row: blood.intrinsics.IntrinsicId,
         .VolatileStoreAt => {
             let val = write_arg(ctx.args[1])?
             write_unit_after(.VolatileStore { addr: write_arg(ctx.args[0])?, val, width: write_mmio_width(ctx.env.module, ctx.regs[val.to_u64()])? }, dst, origin, mut out); return
+        }
+        .LinuxSyscall0 | .LinuxSyscall1 | .LinuxSyscall2 | .LinuxSyscall3
+        | .LinuxSyscall4 | .LinuxSyscall5 | .LinuxSyscall6 => {
+            let nr = write_arg(ctx.args[0])?
+            let sargs: Vec<u32> = Vec.with_capacity(ctx.args.len() - 1)
+            for i in 1..ctx.args.len() { sargs.push(write_arg(ctx.args[i])?) }
+            .LinuxSyscall { dst, nr, args: sargs }
         }
         blood.intrinsics.IntrinsicId.ParkU32 => { write_unit_after(compiler.BirOp.Park { op: compiler.ParkOp.Wait, addr: write_arg(ctx.args[0])?, expected: Option.Some(write_arg(ctx.args[1])?) }, dst, origin, mut out); return }
         blood.intrinsics.IntrinsicId.WakeOneU32 => { write_unit_after(compiler.BirOp.Park { op: compiler.ParkOp.WakeOne, addr: write_arg(ctx.args[0])?, expected: Option.None }, dst, origin, mut out); return }

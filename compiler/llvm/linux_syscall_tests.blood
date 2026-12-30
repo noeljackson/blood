@@ -1,0 +1,77 @@
+/// LLVM lowering and outside-judge tests for `BirOp.LinuxSyscall`:
+/// raw Linux kernel syscalls (`syscall` on x86-64, `svc #0` on AArch64) with 0..=6 `u64`
+/// arguments, returning raw `i64` with zero libc involvement, and rejecting non-Linux targets.
+namespace compiler
+
+priv fn linux_syscall_probe_ir(sym_id: u64, target: str, argc: u64) -> str fails { BodyGap, std.Malformed } {
+    let m = empty_module()
+    m.types = [ty_scalar(.U64), ty_scalar(.I64)]
+    m.refs = [tcallee(sym_id)]
+    let params: Vec<BirParam> = []
+    let slots: Vec<BirSlot> = []
+    let reg_types: Vec<u32> = []
+    let insts: Vec<BirInst> = []
+    let n_in = argc + 1
+    for i in 0..n_in {
+        let idx = i.to_u32()
+        let name = if i == 0 { "nr" } else { "a${i}" }
+        params.push(BirParam { name: name.clone(), slot: idx, ty: 0, convention: .Read })
+        slots.push(BirSlot { id: idx, name, ty: 0, kind: .ParamValue })
+        reg_types.push(0)
+        insts.push(ir_probe_copy_load(idx, BirPlace { root: idx, projections: [] }))
+    }
+    let dst = n_in.to_u32()
+    reg_types.push(1)
+    let sargs: Vec<u32> = []
+    for i in 1..n_in { sargs.push(i.to_u32()) }
+    insts.push(ir_probe_inst(.LinuxSyscall { dst, nr: 0, args: sargs }))
+    let f = ir_probe_fn(0, params, slots, 1, reg_types, [], 1)
+    f.blocks = [BirBlock { id: 0, label: "", insts, term: .Return { value: dst, origin: .None }, loop_origin: .None }]
+    let no_rc = RcFlags { borrowed: false, needs_zero: false }
+    let no_io = InstOwnership { dead_uses: [], single_use_dead: [], unused_def: .None, changes: [] }
+    f.counted = .Some(FnOwnership {
+        regs: Vec.filled(f.reg_types.len(), no_rc),
+        slots: Vec.filled(n_in, no_rc),
+        blocks: [BlockOwnership { dead_on_entry: [], entry: [], insts: Vec.filled(f.blocks[0].insts.len(), no_io) }],
+    })
+    m.functions.push(BirFunctionEntry { def: 0, function: f })
+    let w = BirWire { target: target.clone(), entry_abi: .Program, arena_capacity_bytes: 0, unchecked_bounds: false, module: m, library: .None }
+    emit_fn_unit(ir_probe_unit(w, [])?)?
+}
+
+test "BirOp.LinuxSyscall emits x86-64 syscall and AArch64 svc #0 inline asm for 0..=6 args and rejects non-Linux" {
+    let x64_0 = linux_syscall_probe_ir(0x5000, "x86_64-unknown-linux-gnu", 0)?
+    assert x64_0.contains("call i64 asm sideeffect \"syscall\", \"={rax},{rax},~{rcx},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}\"(i64 ")
+    assert !x64_0.contains("@syscall")
+
+    let x64_6 = linux_syscall_probe_ir(0x5006, "x86_64-unknown-linux-gnu", 6)?
+    assert x64_6.contains("call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}\"(i64 ")
+
+    let arm_0 = linux_syscall_probe_ir(0x5100, "aarch64-unknown-linux-gnu", 0)?
+    assert arm_0.contains("call i64 asm sideeffect \"svc #0\", \"={x0},{x8},~{memory}\"(i64 ")
+
+    let arm_6 = linux_syscall_probe_ir(0x5106, "aarch64-unknown-linux-gnu", 6)?
+    assert arm_6.contains("call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}\"(i64 ")
+
+    for bad_target in ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"] {
+        let refused = try {
+            let _ = linux_syscall_probe_ir(0x5200, bad_target, 0)?
+            false
+        } catch {
+            BodyGap { reason } => reason.contains("LinuxSyscall")
+            std.Malformed {} => false
+        }
+        assert refused
+    }
+
+    if std.os.linux() { provide { std.os.Libc } {
+        let cc = ir_judge_cc()
+        assert cc != ""
+        let x64_full = "target datalayout = \"${shard_layout(.X86_64Linux)}\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n${x64_6}"
+        let x64_asm = simd_compile_asm(cc, "linux_syscall_x64", "x86_64-unknown-linux-gnu", ["-O3"], x64_full)?
+        assert x64_asm.contains("\tsyscall") && !x64_asm.contains("callq\tsyscall")
+        let arm_full = "target datalayout = \"${shard_layout(.Aarch64Linux)}\"\ntarget triple = \"aarch64-unknown-linux-gnu\"\n${arm_6}"
+        let arm_asm = simd_compile_asm(cc, "linux_syscall_arm64", "aarch64-unknown-linux-gnu", ["-O3"], arm_full)?
+        assert arm_asm.contains("svc\t#0") || arm_asm.contains("svc #0")
+    } }
+}

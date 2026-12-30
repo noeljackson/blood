@@ -754,10 +754,10 @@ priv fn push_cached_plan_fields(mut out: str, m: BirModule, mut memo: EmitMemo, 
 
 /// Appends `fields` placed by a memoized plan `pm`, wrapped in `{ ... }\n` for a typedef row.
 priv fn push_cached_plan_members(mut out: str, m: BirModule, mut memo: EmitMemo, fields: Vec<BirField>, pm: PlanMeta, repr: BirRepr) {
-    if fields.len() == 0 && pm.aligner == 0 { out.push("{}\n"); return }
-    out.push("{ ")
+    if fields.len() == 0 && pm.aligner == 0 { out.push(if repr is BirRepr.Packed { "<{}>\n" } else { "{}\n" }); return }
+    out.push(if repr is BirRepr.Packed { "<{ " } else { "{ " })
     push_cached_plan_fields(mut out, m, mut memo, fields, pm, repr)
-    out.push(" }\n")
+    out.push(if repr is BirRepr.Packed { " }>\n" } else { " }\n" })
 }
 
 pub fn push_struct_typedef(mut out: str, m: BirModule, mut memo: EmitMemo, def: u32, s: BirStructDef) {

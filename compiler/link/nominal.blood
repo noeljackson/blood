@@ -1,6 +1,6 @@
 namespace blood.link;
 
-priv fn bir_struct_repr(r: blood.StructRepr) -> compiler.BirRepr { match r { blood.StructRepr.Default => compiler.BirRepr.Default, blood.StructRepr.C { nopad } => compiler.BirRepr.C { nopad }, blood.StructRepr.Transparent => compiler.BirRepr.Transparent, blood.StructRepr.Union => compiler.BirRepr.Union } }
+priv fn bir_struct_repr(r: blood.StructRepr) -> compiler.BirRepr { match r { blood.StructRepr.Default => compiler.BirRepr.Default, blood.StructRepr.C { nopad } => compiler.BirRepr.C { nopad }, blood.StructRepr.Transparent => compiler.BirRepr.Transparent, blood.StructRepr.Union => compiler.BirRepr.Union, blood.StructRepr.Packed => compiler.BirRepr.Packed } }
 
 priv fn bir_enum_repr(r: blood.EnumRepr) -> compiler.BirRepr {
     match r {

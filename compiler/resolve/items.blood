@@ -1326,8 +1326,13 @@ priv fn struct_repr(c: Ctx, head: NominalAttrs, fields: Vec<blood.DefField>) -> 
         else if w.len() == 1 && w[0] == "C" { blood.StructRepr.C { nopad: false } }
         else if w.len() == 2 && w[0] == "C" && w[1] == "nopad" { blood.StructRepr.C { nopad: true } }
         else if w.len() == 2 && w[0] == "C" && w[1] == "union" { blood.StructRepr.Union }
+        else if w.len() == 2 && w[0] == "C" && w[1] == "packed" { blood.StructRepr.Packed }
         else if w.len() == 1 && w[0] == "transparent" { blood.StructRepr.Transparent }
-        else { fail repr_reject(head.at, "a struct's @repr is C, (C, nopad), (C, union) or transparent") }
+        else { fail repr_reject(head.at, "a struct's @repr is C, (C, nopad), (C, packed), (C, union) or transparent") }
+    if repr is blood.StructRepr.Packed {
+        if head.ownership.is_linear() { fail repr_reject(head.at, "@repr(C, packed) cannot be linear: its fields have alignment 1 and must be plain data") }
+        if head.align != 0 || has_aligned_field(fields) { fail repr_reject(head.at, "@repr(C, packed) takes no @align: packing forces alignment 1") }
+    }
     if repr is blood.StructRepr.Union {
         if fields.len() == 0 { fail repr_reject(head.at, "@repr(C, union) needs at least one field") }
         if head.ownership.is_linear() { fail repr_reject(head.at, "@repr(C, union) cannot be linear: its fields share bytes, so none of them owns anything") }

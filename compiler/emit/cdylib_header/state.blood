@@ -644,7 +644,7 @@ priv fn hdr_nominal_c_emittable_in(m: compiler.BirModule, target: compiler.LlvmT
             if depth >= 1u32 { max_ok.insert(def, depth) }
             return true
         }
-        if !(s.repr is compiler.BirRepr.C || s.repr is compiler.BirRepr.Union) { return false }
+        if !(s.repr is compiler.BirRepr.C || s.repr is compiler.BirRepr.Union || s.repr is compiler.BirRepr.Packed) { return false }
         for f in s.fields {
             if !hdr_bir_ty_c_emittable_in(m, target, f.ty, depth, mut max_ok) { return false }
         }

@@ -327,7 +327,7 @@ priv fn reflect_docs(own: MemberInput, d: blood.Def, scope: MemberDocScope) -> V
     let kind: MemberDocKind = match d.kind {
         .Struct { repr, .. } => match repr {
             .Union => return []
-            .Default | .C | .Transparent => .Struct
+            .Default | .C | .Packed | .Transparent => .Struct
         }
         .Enum => .Enum
         .Service => match scope {

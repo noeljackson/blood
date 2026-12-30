@@ -972,6 +972,30 @@ pub fn slice_slot_parts(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule,
     }
 }
 
+/// Whether `ty` is a `@repr(C, packed)` struct, whose fields sit at alignment 1.
+pub fn ty_is_packed(m: BirModule, memo: AbiMemo, ty: u32) -> bool {
+    if ty.to_u64() >= m.types.len() { return false }
+    match m.types[ty.to_u64()] {
+        BirTypeNode.Struct { def } => match memo_struct_row(memo, def) {
+            Option.Some(at) => m.structs[at.to_u64()].repr is BirRepr.Packed
+            Option.None => false
+        }
+        _ => false
+    }
+}
+
+/// Whether `place` projects through any `@repr(C, packed)` struct field, so its address may be
+/// misaligned and must be loaded/stored with `align 1`.
+pub fn place_has_packed_field(m: BirModule, memo: AbiMemo, f: BirFunction, place: BirPlace) -> bool {
+    if place.projections.len() == 0 || place.root.to_u64() >= f.slots.len() { return false }
+    let ty = f.slots[place.root.to_u64()].ty
+    for i in 0..place.projections.len() {
+        if place.projections[i] is BirProj.Field && ty_is_packed(m, memo, ty) { return true }
+        ty = projection_ty(place.projections[i])
+    }
+    false
+}
+
 /// Whether `ty` is a `@repr(C, union)` struct, whose inactive bytes may be `undef` or `poison`.
 pub fn ty_is_union(m: BirModule, memo: AbiMemo, ty: u32) -> bool {
     if ty.to_u64() >= m.types.len() { return false }
@@ -1272,8 +1296,9 @@ priv fn maybe_push_vec_cast_array(
 
 pub fn push_fields(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, mut memo: EmitMemo, dst: u32, regs: Vec<u32>, prefix: str) fails { BodyGap } {
     let dty = body_reg_ty(c, dst)
+    let packed = ty_is_packed(m, memo.abi, dty)
     for i in 0..regs.len() {
-        if reg_is_dest_field(fe, regs[i], dst, i) {
+        if !packed && reg_is_dest_field(fe, regs[i], dst, i) {
             finish_copy(mut out, mut fe, c, m, mut memo, regs[i], reg_cell(fe, regs[i]), CopyMode.Move)?
             continue
         }
@@ -1281,6 +1306,8 @@ pub fn push_fields(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, mut 
         let ptr = field_gep(mut out, fe, m, mut memo, dty, i, name, reg_cell(fe, dst))
         if compact_field(m, memo.abi, dty, body_reg_ty(c, regs[i])) is .Some(count) {
             copy_c_words(mut out, mut fe, CWordCopy.Store, count, ptr, reg_cell(fe, regs[i]))
+        } else if packed {
+            push_store_aligned(mut out, mut fe, c, m, mut memo, regs[i], ptr, 1u64)?
         } else { init_value(mut out, mut fe, c, m, mut memo, regs[i], ptr, CopyMode.Move)? }
     }
 }
@@ -1478,6 +1505,8 @@ pub fn push_place_load(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, 
             push_frozen_load(mut out, mut fe, c, m, mut memo, dst, ptr)?
             if retain && owns_buf(m, body_reg_ty(c, dst), mut memo.abi) { glue_retain(mut out, mut fe, c, m, mut memo, body_reg_ty(c, dst), reg_cell(fe, dst))? }
             else if !retain { rehome_borrowed_strs(mut out, mut fe, c, m, mut memo, dst, ptr)? }
+        } else if place_has_packed_field(m, memo.abi, c.f, place) {
+            push_load_aligned(mut out, fe, c, m, mut memo, dst, ptr, 1u64)
         } else if dst_is_str && staged_const_read_only_place(c, fe, m, place) {
             emit_staged_const_str_load(mut out, mut fe, m, mut memo, dst, ptr, body_reg_ty(c, dst))
         } else if retain { retained_load(mut out, mut fe, c, m, mut memo, dst, ptr)? }

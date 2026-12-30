@@ -590,7 +590,7 @@ priv fn schema_layout_work(w: World, h: blood.Hash, mut work: u64) -> std.meta.L
 priv fn schema_struct_repr(r: blood.StructRepr) -> std.meta.Repr {
     // A C union has no `std.meta.Repr` variant: schema_describe refuses it as a derive target with
     // Gap and exposes a non-target union as DefShape.Other, so no deriver reads overlapping fields.
-    match r { blood.StructRepr.Default | blood.StructRepr.Union => std.meta.Repr.Default, blood.StructRepr.C { nopad } => std.meta.Repr.C { nopad }, blood.StructRepr.Transparent => std.meta.Repr.Transparent }
+    match r { blood.StructRepr.Default | blood.StructRepr.Union => std.meta.Repr.Default, blood.StructRepr.C { nopad } => std.meta.Repr.C { nopad }, blood.StructRepr.Packed => std.meta.Repr.C { nopad: true }, blood.StructRepr.Transparent => std.meta.Repr.Transparent }
 }
 
 priv fn schema_enum_repr(r: blood.EnumRepr) -> std.meta.Repr {

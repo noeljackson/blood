@@ -1312,3 +1312,83 @@ test "transparent wrappers around C pointer handles compact to 4 bytes on wasm32
         assert bgap.contains("cannot project through a compact C pointer")
     }
 }
+
+test "@repr(C, packed) lays out fields with align 1, zero padding, LLVM packed typedef, align 1 access, and clang parity" {
+    let m = rl_module()
+    // e820_entry: { u64 addr; u64 size; u32 kind; } -> 20 bytes, align 1, offsets 0, 8, 16
+    let e820 = rl_struct(mut m, [rl_f("addr", 3, 0), rl_f("size", 3, 0), rl_f("kind", 2, 0)], BirRepr.Packed, 0)
+    // dtable: { u16 limit; u64 base; } -> 10 bytes, align 1, offsets 0, 2
+    let dtable = rl_struct(mut m, [rl_f("limit", 1, 0), rl_f("base", 3, 0)], BirRepr.Packed, 0)
+    // hdr: { u8 tag; u32 len; u64 val; u8 tail; } -> 14 bytes, align 1, offsets 0, 1, 5, 13
+    let hdr = rl_struct(mut m, [rl_f("tag", 0, 0), rl_f("len", 2, 0), rl_f("val", 3, 0), rl_f("tail", 0, 0)], BirRepr.Packed, 0)
+
+    assert ru_size(m, e820) == 20 && ru_align(m, e820) == 1
+    assert ru_at(m, e820, 0) == 0 && ru_at(m, e820, 1) == 8 && ru_at(m, e820, 2) == 16
+
+    assert ru_size(m, dtable) == 10 && ru_align(m, dtable) == 1
+    assert ru_at(m, dtable, 0) == 0 && ru_at(m, dtable, 1) == 2
+
+    assert ru_size(m, hdr) == 14 && ru_align(m, hdr) == 1
+    assert ru_at(m, hdr, 0) == 0 && ru_at(m, hdr, 1) == 1 && ru_at(m, hdr, 2) == 5 && ru_at(m, hdr, 3) == 13
+
+    // Layout hash distinguishes @repr(C) from @repr(C, packed).
+    let as_c = rl_module()
+    let c_ty = rl_struct(mut as_c, [rl_f("tag", 0, 0), rl_f("val", 3, 0)], BirRepr.C { nopad: false }, 0)
+    let as_p = rl_module()
+    let p_ty = rl_struct(mut as_p, [rl_f("tag", 0, 0), rl_f("val", 3, 0)], BirRepr.Packed, 0)
+    let hc = compute_nominal_layouts(layout_env_from_module(as_c)).lookup(rl_def(as_c, c_ty)) ?? LayoutHash { a: 0, b: 0, c: 0, d: 0 }
+    let hp = compute_nominal_layouts(layout_env_from_module(as_p)).lookup(rl_def(as_p, p_ty)) ?? LayoutHash { a: 0, b: 0, c: 0, d: 0 }
+    assert !(hc == hp)
+
+    // Packed struct with owning field (`str`) is rejected by `layout_fault`.
+    let bad_m = rl_module()
+    let str_ty = ru_push(mut bad_m, BirTypeNode.Str)
+    let bad_p = rl_struct(mut bad_m, [rl_f("s", str_ty, 0)], BirRepr.Packed, 0)
+    let bad_memo = abi_memo_for(bad_m, LlvmTarget.X86_64Linux)
+    assert layout_fault(bad_m, mut bad_memo, rl_def(bad_m, bad_p)) is .Some(msg) && msg.contains("@repr(C, packed)")
+
+    // LLVM typedef uses `<{ ... }>` and field loads emit `align 1`.
+    let memo = emit_memo(m)
+    let td = ""
+    push_struct_typedef(mut td, m, mut memo, rl_def(m, hdr), m.structs[2])
+    assert td.contains("= type <{ i8, i32, i64, i8 }>")
+
+    let pm = rl_module()
+    pm.refs.push(tcallee(0x7701))
+    let pkt = rl_struct(mut pm, [rl_f("tag", 0, 0), rl_f("val", 3, 0)], BirRepr.Packed, 0)
+    let val_pl = BirPlace { root: 0, projections: [.Field { field_idx: 1, field_ty: 3 }] }
+    let f = ir_probe_fn(
+        0,
+        [BirParam { name: "p", slot: 0, ty: pkt, convention: .Inout }],
+        [BirSlot { id: 0, name: "p", ty: pkt, kind: .ParamInout }],
+        3,
+        [3],
+        [
+            ir_probe_copy_load(0, val_pl),
+            ir_probe_inst(.StorePlace { place: val_pl, src: 0 }),
+        ],
+        0,
+    )
+    pm.functions = [BirFunctionEntry { def: 0, function: f }]
+    let w = BirWire { target: "x86_64-unknown-linux-gnu", entry_abi: .Program, arena_capacity_bytes: 0, unchecked_bounds: false, module: pm, library: .None }
+    let ir = emit_fn_unit(ir_probe_unit(w, [])?)?
+    assert ir.contains("load i64, ptr ") && ir.contains(", align 1")
+    assert ir.contains("store i64 ") && !ir.contains(", align 8")
+
+    // Clang C11 oracle verifies sizeof, _Alignof == 1, and offsetof across 3 targets.
+    let src = "#include <stddef.h>\n#include <stdint.h>\n"
+    src.push("typedef struct __attribute__((packed)) { uint64_t addr; uint64_t size; uint32_t kind; } e820_entry;\n")
+    src.push("typedef struct __attribute__((packed)) { uint16_t limit; uint64_t base; } dtable;\n")
+    src.push("typedef struct __attribute__((packed)) { uint8_t tag; uint32_t len; uint64_t val; uint8_t tail; } hdr;\n")
+    src.push("_Static_assert(sizeof(e820_entry) == 20 && _Alignof(e820_entry) == 1 && offsetof(e820_entry, kind) == 16, \"e820\");\n")
+    src.push("_Static_assert(sizeof(dtable) == 10 && _Alignof(dtable) == 1 && offsetof(dtable, base) == 2, \"dtable\");\n")
+    src.push("_Static_assert(sizeof(hdr) == 14 && _Alignof(hdr) == 1 && offsetof(hdr, len) == 1 && offsetof(hdr, val) == 5 && offsetof(hdr, tail) == 13, \"hdr\");\n")
+    provide { std.os.Libc } {
+        for triple in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "arm64-apple-macos15"] {
+            assert ru_clang_oracle(src, triple)?
+        }
+        let cc = ir_judge_cc()
+        assert cc != ""
+        ir_judge(cc, "packed_struct_ir", ir)?
+    }
+}

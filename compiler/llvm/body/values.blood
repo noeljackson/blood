@@ -36,21 +36,28 @@ priv fn copy_is_ssa_alias(m: BirModule, mut abi: AbiMemo, ty: u32) -> bool {
 }
 
 pub fn push_load(mut out: str, fe: FnEmitter, c: FnCtx, m: BirModule, mut memo: EmitMemo, dst: u32, ptr: str) fails { BodyGap } {
+    let sa = type_size_align(m, mut memo.abi, body_reg_ty(c, dst))
+    push_load_aligned(mut out, fe, c, m, mut memo, dst, ptr, sa.align)
+}
+
+/// Like [[push_load]], with an explicit source pointer alignment (`src_align`, e.g. `1` for
+/// fields inside a `@repr(C, packed)` struct).
+pub fn push_load_aligned(mut out: str, fe: FnEmitter, c: FnCtx, m: BirModule, mut memo: EmitMemo, dst: u32, ptr: str, src_align: u64) {
     let ty = body_reg_ty(c, dst)
     let sa = type_size_align(m, mut memo.abi, ty)
     if uses_reg_cell(m, mut memo.abi, ty) {
         if word_pair(m, mut memo.abi, ty) is Option.Some(value) && value < 16 { push_ir_store(mut out, fe, "{ i64, i64 }", "zeroinitializer", reg_cell(fe, dst), 8) }
         if sa.size != 0 {
             // Never attach active_alias_md to memcpy: LLVM applies it to both %areg_<dst> and ptr.
-            out.push("  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align "); out.push_u64(sa.align); out.push(" "); push_reg_cell(mut out, fe, dst); out.push(", ptr nonnull align "); out.push_u64(sa.align); out.push(" "); out.push(ptr); out.push(", i64 "); out.push_u64(sa.size); out.push(", i1 false)")
+            out.push("  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align "); out.push_u64(sa.align); out.push(" "); push_reg_cell(mut out, fe, dst); out.push(", ptr nonnull align "); out.push_u64(src_align); out.push(" "); out.push(ptr); out.push(", i64 "); out.push_u64(sa.size); out.push(", i1 false)")
             push_inst_end(mut out, fe)
         }
     } else if load_is_unit_zero(m, mut memo.abi, ty) { push_select(mut out, fe, fe.frame.regs[dst.to_u64()], "i8", "0") }
     else if m.types[ty.to_u64()] is BirTypeNode.Bool {
-        push_bool_load(mut out, fe, fe.frame.regs[dst.to_u64()], ptr, sa.align, fe.active_alias_md)
+        push_bool_load(mut out, fe, fe.frame.regs[dst.to_u64()], ptr, src_align, fe.active_alias_md)
     }
     else {
-        out.push("  "); out.push(fe.frame.regs[dst.to_u64()]); out.push(" = load "); push_ty_fast(mut out, m, mut memo, ty); out.push(", ptr "); out.push(ptr); out.push(", align "); out.push_u64(sa.align); push_load_md(mut out, m, mut memo.abi, ty)
+        out.push("  "); out.push(fe.frame.regs[dst.to_u64()]); out.push(" = load "); push_ty_fast(mut out, m, mut memo, ty); out.push(", ptr "); out.push(ptr); out.push(", align "); out.push_u64(src_align); push_load_md(mut out, m, mut memo.abi, ty)
         if fe.active_alias_md.len() > 0u64 { out.push(fe.active_alias_md) }
         push_inst_end(mut out, fe)
     }

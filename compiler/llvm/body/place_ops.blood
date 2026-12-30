@@ -35,7 +35,9 @@ priv fn push_store_place(mut out: str, mut fe: FnEmitter, ctx: PlaceCtx, mut mem
         return
     }
     let ty = body_reg_ty(ctx.c, src)
-    if !owns_buf(ctx.m, ty, mut memo.abi) || ctx.c.ownership.slots[place.root.to_u64()].borrowed {
+    if place_has_packed_field(ctx.m, memo.abi, ctx.c.f, place) {
+        push_store_aligned(mut out, mut fe, ctx.c, ctx.m, mut memo, src, ptr, 1u64)?
+    } else if !owns_buf(ctx.m, ty, mut memo.abi) || ctx.c.ownership.slots[place.root.to_u64()].borrowed {
         push_store(mut out, mut fe, ctx.c, ctx.m, mut memo, src, ptr)?
     } else {
         let uninit_whole = if place.projections.len() == 0 {
@@ -130,13 +132,19 @@ priv fn push_extract_field(mut out: str, mut fe: FnEmitter, ctx: PlaceCtx, mut m
         return
     }
     let .Some(at) = base_at else {
-        if !owns_buf(ctx.m, dst_ty, mut memo.abi) {
+        if ty_is_packed(ctx.m, memo.abi, base_ty) {
+            push_load_aligned(mut out, fe, ctx.c, ctx.m, mut memo, dst, fp, 1u64)
+        } else if !owns_buf(ctx.m, dst_ty, mut memo.abi) {
             push_load(mut out, fe, ctx.c, ctx.m, mut memo, dst, fp)?
         } else if ctx.m.types[dst_ty.to_u64()] is BirTypeNode.Str {
             emit_staged_const_str_load(mut out, mut fe, ctx.m, mut memo, dst, fp, dst_ty)
         } else {
             retained_load(mut out, mut fe, ctx.c, ctx.m, mut memo, dst, fp)?
         }
+        return
+    }
+    if ty_is_packed(ctx.m, memo.abi, base_ty) {
+        push_load_aligned(mut out, fe, ctx.c, ctx.m, mut memo, dst, fp, 1u64)
         return
     }
     if ty_is_union(ctx.m, memo.abi, base_ty) {

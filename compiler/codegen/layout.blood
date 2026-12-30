@@ -879,7 +879,7 @@ priv struct LayoutAcc {
 /// a u64, including in ordinary structs and default enums. Count the pointer
 /// slots through fixed arrays; a nested record has its own plan.
 pub fn compact_c_words(m: BirModule, memo: AbiMemo, repr: BirRepr, ty: u32) -> Option<u64> {
-    if memo.ptr is .B64 || !(repr is .C | .Union | .Tag) { return .None }
+    if memo.ptr is .B64 || !(repr is .C | .Union | .Tag | .Packed) { return .None }
     let elem = ty
     let count: u64 = 1
     for _ in 0..m.types.len() {
@@ -912,6 +912,18 @@ priv fn member_layout(m: BirModule, mut memo: AbiMemo, repr: BirRepr, ty: u32) -
 /// Only default structs reorder fields. Other aggregates use declaration order.
 priv fn plan_layout_ordered(m: BirModule, mut memo: AbiMemo, tys: Vec<u32>, aligns: Vec<u32>, field_ranges: Vec<Option<WrappingRange>>, min_align: u64, repr: BirRepr) -> Option<LayoutPlan> {
     let n = tys.len()
+    if repr is BirRepr.Packed {
+        let offsets: Vec<u64> = Vec.with_capacity(n)
+        let pads: Vec<u64> = Vec.filled(n, 0u64)
+        let off: u64 = 0u64
+        let ok = for i in 0..n {
+            let (f, _) = member_layout(m, mut memo, repr, tys[i]) ?? break false
+            offsets.push(off)
+            off = checked_add(off, f.size) ?? break false
+        } else { true }
+        if !ok { return .None }
+        return .Some(LayoutPlan { total: TypeLayout { size: off, align: 1u64 }, offsets, pads, holes: 0u64, first_hole: 0u64, hole_before: n, aligner: false })
+    }
     if repr is BirRepr.Default && n >= 2u64 {
         let layouts: Vec<TypeLayout> = Vec.with_capacity(n)
         let wants: Vec<u64> = Vec.with_capacity(n)
@@ -1426,7 +1438,7 @@ pub fn nopad_hole_message(hole: NopadHole, subject: Option<str>, scope: NopadSco
 /// Whether `layout_fault` can reject a struct with `repr`.
 priv fn repr_has_layout_check(repr: BirRepr) -> bool {
     match repr {
-        .Union | .Transparent | .TargetInt => true
+        .Union | .Packed | .Transparent | .TargetInt => true
         .C { nopad } => nopad
         .Default | .Tag => false
     }
@@ -1624,7 +1636,7 @@ pub fn check_module_layouts(m: BirModule, ptr: PtrWidth, mode: LayoutCheckMode) 
 pub fn layout_fault(m: BirModule, mut memo: AbiMemo, def: u32) -> Option<str> {
     let at = memo_struct_row(memo, def) ?? return .None
     let s: BirStructDef = m.structs[at.to_u64()]
-    if s.repr is BirRepr.Union {
+    if s.repr is BirRepr.Union || s.repr is BirRepr.Packed {
         let bad_field: Option<u64> = if s.fields.len() == 1u64 {
             if !union_member_plain(m, memo, s.fields[0u64].ty, 0u32) { Option<u64>.Some(0u64) } else { Option<u64>.None }
         } else if s.fields.len() > 1u64 {
@@ -1641,6 +1653,9 @@ pub fn layout_fault(m: BirModule, mut memo: AbiMemo, def: u32) -> Option<str> {
             Option<u64>.None
         }
         if bad_field is Option.Some(i) {
+            if s.repr is BirRepr.Packed {
+                return .Some("@repr(C, packed) field `${s.fields[i].name}` owns or lends memory: packed fields have alignment 1, so each must be plain data (numbers, bool, Ptr<T>, handles, and arrays and records of them)")
+            }
             return .Some("@repr(C, union) field `${s.fields[i].name}` owns or lends memory: a union's fields share bytes, so each must be plain data (numbers, bool, Ptr<T>, handles, and arrays and records of them)")
         }
     }

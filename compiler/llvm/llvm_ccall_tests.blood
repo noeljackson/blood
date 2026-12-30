@@ -1880,3 +1880,63 @@ test "b1176: emit_fn_unit keeps SSA name for CRet.Void Fieldless results (missin
     }
     assert got_gap && out_bad.len == 0
 }
+
+test "an @indirect variadic C call emits a variadic indirect LLVM call and runs under clang" {
+    let m = empty_module()
+    m.types = [BirTypeNode.Unit, ty_scalar(BirScalar.U64), ty_scalar(BirScalar.I32)]
+    let f = sample_wire_or_empty().module.functions[0].function.clone()
+    f.return_type = 2
+    f.reg_types = [2, 1, 2, 1]
+    f.params = []
+    f.slots = []
+    let fl = RcFlags { needs_zero: false, borrowed: false }
+    let memo = emit_memo(m)
+    let c = FnCtx {
+        f: f.clone(),
+        target: LlvmTarget.X86_64Linux,
+        abi: for_function(m, mut memo.abi, f),
+        ownership: FnOwnership { slots: [], regs: [fl, fl, fl, fl], blocks: [] },
+        strings: static_strings(),
+    }
+    let fe = plain_frame()
+    fe.frame.regs = ["%r0", "%fp", "%opt", "%val"]
+    let sig = CSignature {
+        symbol: "setopt",
+        kind: FfiKind.Indirect,
+        params: [CParam.Int { scalar: BirScalar.U64 }, CParam.Int { scalar: BirScalar.I32 }, CParam.Int { scalar: BirScalar.U64 }],
+        ret: CRet.Int { scalar: BirScalar.I32 },
+        errno: false,
+        variadic_from: Option.Some(2u8),
+        callbacks: [],
+    }
+    let body = ""
+    c_call(mut body, mut fe, c, m, mut memo, 0, Option.None, sig, [
+        BirCallArg.ByValue { reg: 1, convention: ParamConvention.Read },
+        BirCallArg.ByValue { reg: 2, convention: ParamConvention.Read },
+        BirCallArg.ByValue { reg: 3, convention: ParamConvention.Read },
+    ])?
+    body.push("  ret i32 %r0\n}")
+    assert body.contains("call i32 (i32, ...) %cfp_0(i32 %opt, i64 %val)")
+    if std.os.linux() { provide { std.os.Libc, std.sys.Host } {
+        let cc = ir_judge_cc()
+        assert cc != ""
+        let ir = "source_filename = \"indirect_variadic_probe\"\n"
+        ir.push("@.fn_00000000000000000000000000000000 = internal constant i8 0\n")
+        push_sorted_defs(mut ir, fe.traps.sites)
+        ir.push("declare void @__blood_trap_assertion_failed(ptr) cold noreturn nounwind\n")
+        ir.push("define i32 @blood_ind_var(i64 %fp, i32 %opt, i64 %val) #0 {\nentry:\n${body}\n${UNIT_ATTRS}")
+        ir_judge(cc, "indirect_variadic", ir)?
+        let tmp_base = std.sys.Env.var("TMPDIR") ?? "/tmp"
+        let dir = std.os.temp_dir(tmp_base, "blood-ind-var")?
+        shard_test_write("${dir}/r.ll", ir)?
+        let h = "#include <stdarg.h>\n#include <stdint.h>\n"
+        h.push("void __blood_trap_assertion_failed(void *p) { (void)p; __builtin_trap(); }\n")
+        h.push("static int var_fn(int opt, ...) {\n  va_list ap; va_start(ap, opt);\n  uint64_t v = va_arg(ap, uint64_t);\n  va_end(ap);\n  return (opt == 7 && v == 0x123456789ULL) ? 42 : -1;\n}\n")
+        h.push("extern int blood_ind_var(uint64_t fp, int opt, uint64_t val);\n")
+        h.push("int main(void) {\n  int r = blood_ind_var((uint64_t)(uintptr_t)&var_fn, 7, 0x123456789ULL);\n  return r == 42 ? 0 : 1;\n}\n")
+        shard_test_write("${dir}/h.c", h)?
+        let out = shard_test_command(["-c", "$cc -Wno-override-module -O2 \"$$1/h.c\" \"$$1/r.ll\" -o \"$$1/run\" && \"$$1/run\"; echo exit=$$?", "sh", dir.clone()])?
+        std.os.remove_all(dir)?
+        assert out.contains("exit=0")
+    } }
+}

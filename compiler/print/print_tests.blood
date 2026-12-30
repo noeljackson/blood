@@ -990,8 +990,8 @@ test "printer and parser keep one test-name spelling through a print cycle" {
 /// An extern op's `@indirect`/`@objc`/`@objc_class` binding prints as the attribute that wrote it,
 /// never as the `indirect:`/`objc:` symbol prefix `item_symbol` refuses.
 test "printer spells an extern op's indirect, objc, objc_super and objc_class binding and reparses" {
-    let (one, two) = reprint_pair("namespace t; extern service S { @indirect fn v0(fp: u64); @objc(\"alloc\") fn a0(c: u64) -> u64; @objc_super(\"init\") fn p0(o: u64, c: u64) -> u64; @objc_class(\"NSString\") fn c0() -> u64; @c_symbol(\"labs\") fn s0() -> u64; fn d0(x: u64) = \"dlopen\"; }", "")?
-    assert two == one && one.contains("@indirect fn v0(") && one.contains("@objc(\"alloc\") fn a0(") && one.contains("@objc_super(\"init\") fn p0(") && one.contains("@objc_class(\"NSString\") fn c0(") && one.contains("@c_symbol(\"labs\") fn s0(") && one.contains("= \"dlopen\";")
+    let (one, two) = reprint_pair("namespace t; extern service S { @indirect fn v0(fp: u64); @indirect fn v1(fp: u64, fd: i32, ...arg: u64) -> i32; @objc(\"alloc\") fn a0(c: u64) -> u64; @objc_super(\"init\") fn p0(o: u64, c: u64) -> u64; @objc_class(\"NSString\") fn c0() -> u64; @c_symbol(\"labs\") fn s0() -> u64; fn d0(x: u64) = \"dlopen\"; }", "")?
+    assert two == one && one.contains("@indirect fn v0(") && one.contains("@indirect fn v1(") && one.contains("...") && one.contains("@objc(\"alloc\") fn a0(") && one.contains("@objc_super(\"init\") fn p0(") && one.contains("@objc_class(\"NSString\") fn c0(") && one.contains("@c_symbol(\"labs\") fn s0(") && one.contains("= \"dlopen\";")
 }
 
 /// The binder base advances by each op's arity, so op 2 prints its own parameter name: an

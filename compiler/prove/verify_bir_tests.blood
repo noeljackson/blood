@@ -5153,6 +5153,17 @@ test "CCall checks fixed and variadic operands and zero-argument symbol loads" {
     assert vt_ccall_rule(sig, 2) is .Some(.ParamType)
     sig.variadic_from = .Some(2)
     assert vt_ccall_rule(sig, 2) is .Some(.ParamType)
+    let ind_sig = compiler.CSignature {
+        symbol: "setopt", kind: .Indirect, params: [.Int(.U64), .Int(.U64), .Int(.U64)],
+        ret: .Void, errno: false, variadic_from: .Some(2), callbacks: []
+    }
+    assert vt_ccall_rule(ind_sig, 3) is .None
+    ind_sig.variadic_from = .Some(1)
+    assert vt_ccall_rule(ind_sig, 3) is .Some(.ParamType)
+    ind_sig.variadic_from = .Some(0)
+    assert vt_ccall_rule(ind_sig, 3) is .Some(.ParamType)
+    ind_sig.variadic_from = .Some(3)
+    assert vt_ccall_rule(ind_sig, 3) is .Some(.ParamType)
     let m = vt_operand_module()
     let h_def = m.refs.len().to_u32(); m.refs.push(compiler.BirRef.Layout { id: compiler.layout_hash_str("vt.sym_h") })
     let h_ty = m.types.len().to_u32(); m.types.push(compiler.BirTypeNode.Struct { def: h_def })

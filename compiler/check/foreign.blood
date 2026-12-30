@@ -180,7 +180,7 @@ pub fn foreign_signature(env: blood.Sigs, row: u32, op: blood.SigOp) -> ForeignS
         compiler.FfiKind.Block
     } else if binding is blood.FfiBinding.Indirect {
         if params.len() == 0 || !(params[0] is ForeignParam.C { param: compiler.CParam.Int { scalar: compiler.BirScalar.U64 } }) { fail ForeignRefused { at: ForeignAt.Param { index: 0 }, need: ForeignNeed.Indirect } }
-        if op.variadic_from is Option.Some { fail ForeignRefused { at: ForeignAt.Op, need: ForeignNeed.Indirect } }
+        if op.variadic_from is .Some(value) && value.to_u64() < 2 { fail ForeignRefused { at: ForeignAt.Op, need: ForeignNeed.Variadic } }
         compiler.FfiKind.Indirect
     } else { match foreign_check_objc(binding, symbol, params, ret, errno, op.variadic_from)? {
         .Some(value) => value

@@ -341,7 +341,7 @@ priv fn c_shapes(m: compiler.BirModule, mut abi: compiler.AbiMemo, f: compiler.B
         req_rule(sig.params[0] is compiler.CParam.Block { index: 0, kind } && !(kind is compiler.ObjcBlockKind.View), .ParamType)?
     }
     if sig.kind is .Indirect {
-        req_rule(sig.variadic_from is .None && sig.params.len() >= 1 && sig.params[0] is compiler.CParam.Int { scalar: compiler.BirScalar.U64 }, .ParamType)?
+        req_rule(sig.params.len() >= 1 && sig.params[0] is compiler.CParam.Int { scalar: compiler.BirScalar.U64 }, .ParamType)?
     }
     if sig.kind is .RuntimeArg {
         req_rule(sig.symbol == "blood_arg" && sig.variadic_from is .None && !sig.errno
@@ -376,7 +376,9 @@ priv fn c_shapes(m: compiler.BirModule, mut abi: compiler.AbiMemo, f: compiler.B
     }
     if sig.variadic_from is .Some(fixed) {
         // The typed variadic tail is already part of params; each trailing argument must already be C-promoted.
-        req_rule(fixed > 0 && fixed.to_u64() < sig.params.len(), .ParamType)?
+        // `@indirect` consumes param 0 as the callee address, so at least one fixed C parameter precedes `...`.
+        let min_fixed: u64 = if sig.kind is .Indirect { 2 } else { 1 }
+        req_rule(fixed.to_u64() >= min_fixed && fixed.to_u64() < sig.params.len(), .ParamType)?
         for vi: u64 in fixed.to_u64()..sig.params.len() {
             req_rule(compiler.c_param_variadic_ok(sig.params[vi]), .ParamType)?
         }

@@ -1181,6 +1181,52 @@ test "@c_symbol parses on an extern op, replaces `= \"symbol\"`, and rejects mal
     }
 }
 
+test "@indirect supports C variadics with at least one fixed C parameter after fp" {
+    let parsed = blood.parse("extern service Curl { @indirect fn setopt(fp: u64, h: u64, opt: i32, ...val: u64) -> i32 }")?
+    let blood.SurfaceItemKind.Service { members } = parsed.items[0].kind else { assert false; return }
+    let m0 = parsed.members[members[0].index()]
+    assert m0.extern_binding is Option.Some(b0) && b0.name == "indirect:setopt" && b0.variadic_from is Option.Some(3u8)
+
+    for src in [
+        "extern service S { @objc(\"f:\") fn f(o: u64, ...x: i32) -> i32 }",
+        "extern service S { @c_symbol(\"printf\") fn p(...x: i32) -> u64 }",
+    ] {
+        let refused = try { let _ = blood.parse(src)?; false } catch { blood.Rejected {} => true }
+        assert refused
+    }
+
+    let ok_op = blood.SigOp {
+        name: "setopt",
+        params: [fo_view(14), fo_view(14), fo_view(0), fo_view(14)],
+        ret: fo_ty(0),
+        fails: [],
+        symbol: Option.Some("indirect:setopt"),
+        variadic_from: Option.Some(3u8),
+    }
+    let derived = fo_derive(ok_op)?
+    assert derived.kind is compiler.FfiKind.Indirect && derived.variadic_from is Option.Some(3u8)
+
+    let no_fixed = blood.SigOp {
+        name: "bad",
+        params: [fo_view(14), fo_view(0)],
+        ret: fo_ty(0),
+        fails: [],
+        symbol: Option.Some("indirect:bad"),
+        variadic_from: Option.Some(1u8),
+    }
+    assert fo_refused(no_fixed, ForeignAt.Op, ForeignNeed.Variadic)
+
+    let unpromoted = blood.SigOp {
+        name: "bad_u8",
+        params: [fo_view(14), fo_view(0), fo_view(1)],
+        ret: fo_ty(0),
+        fails: [],
+        symbol: Option.Some("indirect:bad_u8"),
+        variadic_from: Option.Some(2u8),
+    }
+    assert fo_refused(unpromoted, ForeignAt.Param { index: 2 }, ForeignNeed.Variadic)
+}
+
 test "foreign_noalias_pairs: a writable pointer pairs with every other pointer C receives" {
     let copy = fo_derive(fo_op("copy_bytes", [fo_p(blood.Binder.Mut, 2), fo_view(2)], 10, false))?
     let one = foreign_noalias_pairs(copy)
